@@ -1,0 +1,232 @@
+/* ==========================================================================
+   SPORTS PERFORMANCE DASHBOARD - DAX MEASURES LIBRARY
+   Star Schema: Fact_TeamMatchStats, Fact_PlayerMatchPerformance, Fact_Matches
+   Dimensions: Dim_Teams, Dim_Players, Dim_Date
+   ========================================================================== */
+
+// -------------------------------------------------------------------------
+// SECTION 1: MATCH & TEAM RECORD MEASURES
+// -------------------------------------------------------------------------
+
+// Total Matches Played
+Total Matches = 
+DISTINCTCOUNT(Fact_TeamMatchStats[MatchID])
+
+// Total Wins
+Total Wins = 
+CALCULATE(
+    COUNTROWS(Fact_TeamMatchStats),
+    Fact_TeamMatchStats[Result] = "Win"
+)
+
+// Total Draws
+Total Draws = 
+CALCULATE(
+    COUNTROWS(Fact_TeamMatchStats),
+    Fact_TeamMatchStats[Result] = "Draw"
+)
+
+// Total Losses
+Total Losses = 
+CALCULATE(
+    COUNTROWS(Fact_TeamMatchStats),
+    Fact_TeamMatchStats[Result] = "Loss"
+)
+
+// Total League Points
+Total Points = 
+SUM(Fact_TeamMatchStats[Points])
+
+// Win Rate Percentage
+Win Rate % = 
+DIVIDE([Total Wins], [Total Matches], 0)
+
+// Points Per Match (PPM)
+Points Per Match = 
+DIVIDE([Total Points], [Total Matches], 0)
+
+// Home Wins & Away Wins
+Home Wins = 
+CALCULATE(
+    [Total Wins],
+    Fact_TeamMatchStats[IsHome] = "Home"
+)
+
+Away Wins = 
+CALCULATE(
+    [Total Wins],
+    Fact_TeamMatchStats[IsHome] = "Away"
+)
+
+// -------------------------------------------------------------------------
+// SECTION 2: ATTACKING & DEFENSIVE METRICS
+// -------------------------------------------------------------------------
+
+// Total Goals Scored
+Goals Scored = 
+SUM(Fact_TeamMatchStats[GoalsFor])
+
+// Total Goals Conceded
+Goals Conceded = 
+SUM(Fact_TeamMatchStats[GoalsAgainst])
+
+// Goal Difference
+Goal Difference = 
+[Goals Scored] - [Goals Conceded]
+
+// Goals Scored Per Match
+Goals Per Match = 
+DIVIDE([Goals Scored], [Total Matches], 0)
+
+// Goals Conceded Per Match
+Goals Conceded Per Match = 
+DIVIDE([Goals Conceded], [Total Matches], 0)
+
+// Total Expected Goals (xG)
+Total xG = 
+SUM(Fact_TeamMatchStats[ExpectedGoals_xG])
+
+// xG Over/Under Performance (Clinical Finishing indicator)
+xG Performance Delta = 
+[Goals Scored] - [Total xG]
+
+// Total Shots & Shots On Target
+Total Shots = 
+SUM(Fact_TeamMatchStats[Shots])
+
+Total Shots on Target = 
+SUM(Fact_TeamMatchStats[ShotsOnTarget])
+
+// Shot Accuracy %
+Shot Accuracy % = 
+DIVIDE([Total Shots on Target], [Total Shots], 0)
+
+// Shot Conversion Rate %
+Shot Conversion % = 
+DIVIDE([Goals Scored], [Total Shots], 0)
+
+// Clean Sheets Kept
+Clean Sheets = 
+CALCULATE(
+    COUNTROWS(Fact_TeamMatchStats),
+    Fact_TeamMatchStats[GoalsAgainst] = 0
+)
+
+// Clean Sheet Percentage
+Clean Sheet % = 
+DIVIDE([Clean Sheets], [Total Matches], 0)
+
+// -------------------------------------------------------------------------
+// SECTION 3: TACTICAL & POSSESSION METRICS
+// -------------------------------------------------------------------------
+
+// Average Possession %
+Average Possession % = 
+AVERAGE(Fact_TeamMatchStats[PossessionPct]) / 100
+
+// Average Pass Accuracy %
+Average Pass Accuracy % = 
+AVERAGE(Fact_TeamMatchStats[PassAccuracyPct]) / 100
+
+// Total Passes Completed
+Total Passes = 
+SUM(Fact_TeamMatchStats[Passes])
+
+// Disciplinary Record
+Total Yellow Cards = 
+SUM(Fact_TeamMatchStats[YellowCards])
+
+Total Fouls Committed = 
+SUM(Fact_TeamMatchStats[Fouls])
+
+// -------------------------------------------------------------------------
+// SECTION 4: INDIVIDUAL PLAYER PERFORMANCE MEASURES
+// -------------------------------------------------------------------------
+
+// Player Total Goals
+Player Goals = 
+SUM(Fact_PlayerMatchPerformance[Goals])
+
+// Player Total Assists
+Player Assists = 
+SUM(Fact_PlayerMatchPerformance[Assists])
+
+// Player Goal Involvements (G + A)
+Goal Involvements = 
+[Player Goals] + [Player Assists]
+
+// Total Minutes Played
+Player Minutes Played = 
+SUM(Fact_PlayerMatchPerformance[MinutesPlayed])
+
+// Minutes Per Goal Involvement (Efficiency indicator)
+Minutes Per Goal Involvement = 
+DIVIDE(
+    [Player Minutes Played],
+    [Goal Involvements],
+    BLANK()
+)
+
+// Average Match Rating (1 to 10 scale)
+Avg Player Rating = 
+AVERAGE(Fact_PlayerMatchPerformance[MatchRating])
+
+// Total Saves (Goalkeeper)
+Total Saves = 
+SUM(Fact_PlayerMatchPerformance[Saves])
+
+// Total Defensive Actions (Tackles + Interceptions)
+Defensive Actions = 
+SUM(Fact_PlayerMatchPerformance[TacklesWon]) + SUM(Fact_PlayerMatchPerformance[Interceptions])
+
+// Average Distance Covered (KM)
+Avg Distance Covered km = 
+AVERAGE(Fact_PlayerMatchPerformance[DistanceCovered_km])
+
+// Player Pass Completion Rate
+Player Pass Accuracy % = 
+AVERAGE(Fact_PlayerMatchPerformance[PassCompletionPct]) / 100
+
+// -------------------------------------------------------------------------
+// SECTION 5: ADVANCED COMPARISON & DYNAMIC RANKINGS
+// -------------------------------------------------------------------------
+
+// League Table Rank by Points then Goal Difference
+Team League Rank = 
+VAR CurrentTeam = SELECTEDVALUE(Dim_Teams[TeamName])
+RETURN
+IF(
+    ISBLANK(CurrentTeam),
+    BLANK(),
+    RANKX(
+        ALLSELECTED(Dim_Teams[TeamName]),
+        [Total Points] * 1000 + [Goal Difference],
+        ,
+        DESC,
+        Dense
+    )
+)
+
+// Top Scorer Rank across all active players
+Player Goal Rank = 
+VAR CurrentPlayer = SELECTEDVALUE(Dim_Players[PlayerName])
+RETURN
+IF(
+    ISBLANK(CurrentPlayer) || [Player Goals] = 0,
+    BLANK(),
+    RANKX(
+        ALLSELECTED(Dim_Players[PlayerName]),
+        [Player Goals],
+        ,
+        DESC,
+        Skip
+    )
+)
+
+// Dynamic Form Indicator (Last 5 Matches Form String e.g. "W-W-D-L-W")
+Recent Form Summary = 
+CONCATENATEX(
+    TOPN(5, Fact_TeamMatchStats, Fact_TeamMatchStats[MatchID], DESC),
+    LEFT(Fact_TeamMatchStats[Result], 1),
+    "-"
+)
